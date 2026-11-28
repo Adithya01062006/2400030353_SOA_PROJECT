@@ -1,17 +1,34 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { useTheme } from '../context/ThemeContext';
 import { sendAiMessage, getAiStatus } from '../api/ai';
-import { Bot, Sparkles, Send, X, Minimize2, RefreshCw, Zap, CheckCircle2, Shield, User, ExternalLink } from 'lucide-react';
+import AiMessageContent from './AiMessageContent';
+import {
+  Bot,
+  Sparkles,
+  Send,
+  X,
+  RefreshCw,
+  Zap,
+  CheckCircle2,
+  Shield,
+  User,
+  ExternalLink,
+  Copy,
+  Check
+} from 'lucide-react';
 import { Link } from 'react-router-dom';
 
 export default function AiChatWidget() {
   const { user } = useAuth();
+  const { isDark } = useTheme();
   const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [aiStatus, setAiStatus] = useState(null);
   const [suggestions, setSuggestions] = useState([]);
+  const [copiedId, setCopiedId] = useState(null);
   const messagesEndRef = useRef(null);
 
   const isAdmin = user && user.role === 'ADMIN';
@@ -23,14 +40,14 @@ export default function AiChatWidget() {
         ? [
             'How many users are registered?',
             'Show platform revenue report',
-            'Subscription statistics breakdown',
+            'Subscription health breakdown',
             'Available catalog plans'
           ]
         : [
             'What are my active subscriptions?',
             'When is my next renewal date?',
             'Show my payment invoices',
-            'What plans are available?'
+            'Which plan offers the best value?'
           ];
 
       setSuggestions(defaultSuggestions);
@@ -39,7 +56,11 @@ export default function AiChatWidget() {
         {
           id: 1,
           sender: 'assistant',
-          text: `👋 **Hello ${user.name || 'there'}!**\n\nI am your **SubTrack AI Assistant**.\n\nI have real-time access to your ${isAdmin ? 'platform analytics, users, and revenue reports' : 'active subscriptions, renewal dates, invoices, and plans'}.\n\nHow can I help you today?`,
+          text: `👋 **Hello ${user.name || 'there'}!**\n\nI am your **SubTrack AI Assistant**.\n\nI have real-time access to your ${
+            isAdmin
+              ? 'platform analytics, users, and revenue reports'
+              : 'active subscriptions, renewal dates, invoices, and plans'
+          }.\n\nHow can I help you today?`,
           timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
           aiEngine: 'SubTrack Smart Assistant'
         }
@@ -48,7 +69,7 @@ export default function AiChatWidget() {
       // Check live AI engine status
       getAiStatus().then((res) => setAiStatus(res)).catch(() => {});
     }
-  }, [user]);
+  }, [user, isAdmin]);
 
   // Scroll to bottom when messages update
   useEffect(() => {
@@ -114,79 +135,17 @@ export default function AiChatWidget() {
       {
         id: Date.now(),
         sender: 'assistant',
-        text: `Chat cleared. Ask me anything about your SubTrack account!`,
+        text: 'Chat cleared. Ask me anything about your SubTrack account!',
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         aiEngine: 'SubTrack Smart Assistant'
       }
     ]);
   };
 
-  // Simple Markdown-like formatter for clean typography
-  const renderFormattedText = (content) => {
-    if (!content) return null;
-    const lines = content.split('\n');
-    return lines.map((line, idx) => {
-      // Headers
-      if (line.startsWith('### ')) {
-        return (
-          <h4 key={idx} style={{ fontSize: '0.95rem', fontWeight: 800, color: '#38bdf8', marginTop: '8px', marginBottom: '4px' }}>
-            {line.replace('### ', '')}
-          </h4>
-        );
-      }
-      if (line.startsWith('## ')) {
-        return (
-          <h3 key={idx} style={{ fontSize: '1.05rem', fontWeight: 800, color: '#f8fafc', marginTop: '10px', marginBottom: '6px' }}>
-            {line.replace('## ', '')}
-          </h3>
-        );
-      }
-      // Bullet point
-      if (line.startsWith('- ')) {
-        const text = line.replace('- ', '');
-        return (
-          <div key={idx} style={{ display: 'flex', gap: '6px', alignItems: 'flex-start', margin: '3px 0' }}>
-            <span style={{ color: '#38bdf8' }}>•</span>
-            <span>{parseInlineStyles(text)}</span>
-          </div>
-        );
-      }
-      // Table rows
-      if (line.startsWith('|')) {
-        if (line.includes('---')) return null; // Skip markdown divider
-        const cells = line.split('|').map((c) => c.trim()).filter((c) => c.length > 0);
-        return (
-          <div key={idx} style={{ display: 'grid', gridTemplateColumns: `repeat(${cells.length}, 1fr)`, gap: '8px', padding: '4px 0', borderBottom: '1px solid rgba(255,255,255,0.06)', fontSize: '0.8rem' }}>
-            {cells.map((cell, cIdx) => (
-              <span key={cIdx}>{parseInlineStyles(cell)}</span>
-            ))}
-          </div>
-        );
-      }
-      // Empty line
-      if (line.trim() === '') {
-        return <div key={idx} style={{ height: '6px' }} />;
-      }
-      return <p key={idx} style={{ margin: '2px 0' }}>{parseInlineStyles(line)}</p>;
-    });
-  };
-
-  const parseInlineStyles = (str) => {
-    // Replace **bold**
-    const parts = str.split(/(\*\*.*?\*\*|`.*?`)/g);
-    return parts.map((part, i) => {
-      if (part.startsWith('**') && part.endsWith('**')) {
-        return <strong key={i} style={{ color: '#f8fafc', fontWeight: 700 }}>{part.slice(2, -2)}</strong>;
-      }
-      if (part.startsWith('`') && part.endsWith('`')) {
-        return (
-          <code key={i} style={{ background: 'rgba(56, 189, 248, 0.15)', color: '#38bdf8', padding: '1px 5px', borderRadius: '4px', fontSize: '0.82em' }}>
-            {part.slice(1, -1)}
-          </code>
-        );
-      }
-      return part;
-    });
+  const copyToClipboard = (id, text) => {
+    navigator.clipboard.writeText(text);
+    setCopiedId(id);
+    setTimeout(() => setCopiedId(null), 2000);
   };
 
   return (
@@ -208,7 +167,7 @@ export default function AiChatWidget() {
             borderRadius: '9999px',
             background: 'linear-gradient(135deg, #0284c7 0%, #6366f1 100%)',
             color: '#ffffff',
-            boxShadow: '0 10px 30px rgba(2, 132, 199, 0.5), 0 0 20px rgba(99, 102, 241, 0.3)',
+            boxShadow: '0 10px 30px rgba(2, 132, 199, 0.45), 0 0 20px rgba(99, 102, 241, 0.3)',
             border: '1px solid rgba(255, 255, 255, 0.25)',
             cursor: 'pointer',
             transition: 'all 0.3s cubic-bezier(0.16, 1, 0.3, 1)',
@@ -241,113 +200,100 @@ export default function AiChatWidget() {
       {/* Floating Chat Modal */}
       {isOpen && (
         <div
-          className="ai-modal-container"
+          className="ai-modal-window"
           style={{
             position: 'fixed',
             bottom: '24px',
             right: '24px',
-            width: '420px',
+            width: '450px',
             maxWidth: 'calc(100vw - 32px)',
-            height: '620px',
+            height: '640px',
             maxHeight: 'calc(100vh - 48px)',
-            borderRadius: '24px',
-            background: 'rgba(15, 23, 42, 0.95)',
-            backdropFilter: 'blur(20px)',
-            WebkitBackdropFilter: 'blur(20px)',
-            border: '1px solid rgba(56, 189, 248, 0.3)',
-            boxShadow: '0 25px 60px rgba(0, 0, 0, 0.8), 0 0 40px rgba(2, 132, 199, 0.25)',
-            display: 'flex',
-            flexDirection: 'column',
             zIndex: 1000,
-            overflow: 'hidden',
-            animation: 'fadeInUp 0.3s ease-out'
+            animation: 'fadeInUp 0.3s cubic-bezier(0.16, 1, 0.3, 1)'
           }}
         >
           {/* Header */}
           <div
             style={{
-              padding: '16px 20px',
-              borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
-              background: 'linear-gradient(180deg, rgba(30, 41, 59, 0.7) 0%, rgba(15, 23, 42, 0.5) 100%)',
+              padding: '14px 18px',
+              borderBottom: isDark ? '1px solid rgba(255, 255, 255, 0.08)' : '1px solid #e2e8f0',
+              background: isDark
+                ? 'linear-gradient(180deg, rgba(30, 41, 59, 0.8) 0%, rgba(15, 23, 42, 0.6) 100%)'
+                : 'linear-gradient(180deg, #f8fafc 0%, #ffffff 100%)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between'
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
               <div
                 style={{
-                  width: '38px',
-                  height: '38px',
-                  borderRadius: '12px',
+                  width: '36px',
+                  height: '36px',
+                  borderRadius: '10px',
                   background: 'linear-gradient(135deg, #0284c7, #6366f1)',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  boxShadow: '0 0 15px rgba(56, 189, 248, 0.4)'
+                  boxShadow: '0 4px 12px rgba(2, 132, 199, 0.35)'
                 }}
               >
-                <Bot size={20} color="#ffffff" />
+                <Bot size={19} color="#ffffff" />
               </div>
               <div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <span style={{ fontWeight: 800, fontSize: '0.95rem', color: '#f8fafc' }}>SubTrack AI</span>
+                  <span style={{ fontWeight: 800, fontSize: '0.94rem', color: isDark ? '#f8fafc' : '#0f172a' }}>
+                    SubTrack AI
+                  </span>
                   <span
                     style={{
                       fontSize: '0.65rem',
-                      padding: '2px 6px',
+                      padding: '2px 7px',
                       borderRadius: '999px',
-                      background: isAdmin ? 'rgba(239, 68, 68, 0.2)' : 'rgba(56, 189, 248, 0.2)',
-                      color: isAdmin ? '#f87171' : '#38bdf8',
-                      fontWeight: 700
+                      background: isAdmin ? (isDark ? 'rgba(239, 68, 68, 0.2)' : '#fee2e2') : (isDark ? 'rgba(56, 189, 248, 0.2)' : '#e0f2fe'),
+                      color: isAdmin ? '#ef4444' : (isDark ? '#38bdf8' : '#0284c7'),
+                      fontWeight: 800
                     }}
                   >
-                    {isAdmin ? 'ADMIN' : 'USER'}
+                    {isAdmin ? 'ADMIN' : 'COPILOT'}
                   </span>
                 </div>
-                <div style={{ fontSize: '0.72rem', color: '#94a3b8', display: 'flex', alignItems: 'center', gap: '4px', marginTop: '1px' }}>
+                <div style={{ fontSize: '0.7rem', color: isDark ? '#94a3b8' : '#64748b', display: 'flex', alignItems: 'center', gap: '4px' }}>
                   <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#10b981' }} />
-                  {aiStatus && aiStatus.ollamaOnline ? 'Ollama Local AI' : 'Smart Microservices Assistant'}
+                  {aiStatus?.activeEngine || 'Active & Live Connected'}
                 </div>
               </div>
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
               <Link
                 to="/assistant"
-                title="Open Dedicated Full Page"
+                title="Open Fullscreen Assistant Page"
                 style={{
-                  background: 'transparent',
-                  border: 'none',
-                  color: '#94a3b8',
-                  cursor: 'pointer',
+                  color: isDark ? '#94a3b8' : '#64748b',
                   padding: '6px',
                   borderRadius: '8px',
                   display: 'flex',
                   alignItems: 'center',
-                  transition: 'color 0.2s'
+                  textDecoration: 'none'
                 }}
-                onMouseEnter={(e) => (e.currentTarget.style.color = '#38bdf8')}
-                onMouseLeave={(e) => (e.currentTarget.style.color = '#94a3b8')}
               >
-                <ExternalLink size={16} />
+                <ExternalLink size={15} />
               </Link>
               <button
                 onClick={clearChat}
-                title="Clear Chat History"
+                title="Clear conversation"
                 style={{
                   background: 'transparent',
                   border: 'none',
-                  color: '#94a3b8',
+                  color: isDark ? '#94a3b8' : '#64748b',
                   cursor: 'pointer',
                   padding: '6px',
                   borderRadius: '8px',
                   display: 'flex',
-                  alignItems: 'center',
-                  transition: 'color 0.2s'
+                  alignItems: 'center'
                 }}
-                onMouseEnter={(e) => (e.currentTarget.style.color = '#e2e8f0')}
-                onMouseLeave={(e) => (e.currentTarget.style.color = '#94a3b8')}
               >
                 <RefreshCw size={15} />
               </button>
@@ -357,16 +303,13 @@ export default function AiChatWidget() {
                 style={{
                   background: 'transparent',
                   border: 'none',
-                  color: '#94a3b8',
+                  color: isDark ? '#94a3b8' : '#64748b',
                   cursor: 'pointer',
                   padding: '6px',
                   borderRadius: '8px',
                   display: 'flex',
-                  alignItems: 'center',
-                  transition: 'color 0.2s'
+                  alignItems: 'center'
                 }}
-                onMouseEnter={(e) => (e.currentTarget.style.color = '#ef4444')}
-                onMouseLeave={(e) => (e.currentTarget.style.color = '#94a3b8')}
               >
                 <X size={18} />
               </button>
@@ -381,7 +324,8 @@ export default function AiChatWidget() {
               overflowY: 'auto',
               display: 'flex',
               flexDirection: 'column',
-              gap: '12px'
+              gap: '14px',
+              background: isDark ? 'transparent' : '#f8fafc'
             }}
           >
             {messages.map((msg) => {
@@ -402,55 +346,83 @@ export default function AiChatWidget() {
                       alignItems: 'flex-start',
                       gap: '8px',
                       flexDirection: isUser ? 'row-reverse' : 'row',
-                      maxWidth: '88%'
+                      maxWidth: '92%'
                     }}
                   >
+                    {/* Avatar */}
                     <div
                       style={{
                         width: '28px',
                         height: '28px',
                         borderRadius: '8px',
-                        background: isUser ? 'rgba(56, 189, 248, 0.2)' : 'rgba(99, 102, 241, 0.25)',
-                        border: isUser ? '1px solid rgba(56, 189, 248, 0.4)' : '1px solid rgba(99, 102, 241, 0.4)',
+                        background: isUser
+                          ? (isDark ? 'rgba(56, 189, 248, 0.2)' : '#e0f2fe')
+                          : (isDark ? 'rgba(99, 102, 241, 0.25)' : '#ede9fe'),
+                        border: isUser
+                          ? (isDark ? '1px solid rgba(56, 189, 248, 0.4)' : '1px solid #bae6fd')
+                          : (isDark ? '1px solid rgba(99, 102, 241, 0.4)' : '1px solid #ddd6fe'),
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
                         flexShrink: 0
                       }}
                     >
-                      {isUser ? <User size={14} color="#38bdf8" /> : <Bot size={14} color="#818cf8" />}
+                      {isUser ? <User size={14} color="#0284c7" /> : <Bot size={14} color="#6366f1" />}
                     </div>
 
-                    <div
-                      style={{
-                        padding: '12px 14px',
-                        borderRadius: isUser ? '16px 4px 16px 16px' : '4px 16px 16px 16px',
-                        background: isUser
-                          ? 'linear-gradient(135deg, #0284c7, #2563eb)'
-                          : 'rgba(30, 41, 59, 0.85)',
-                        border: isUser ? 'none' : '1px solid rgba(255, 255, 255, 0.08)',
-                        color: '#f8fafc',
-                        fontSize: '0.85rem',
-                        lineHeight: 1.5,
-                        boxShadow: isUser ? '0 4px 15px rgba(2, 132, 199, 0.3)' : 'none',
-                        wordBreak: 'break-word'
-                      }}
-                    >
-                      {isUser ? msg.text : renderFormattedText(msg.text)}
+                    {/* Bubble */}
+                    <div className={isUser ? 'ai-bubble-user' : 'ai-bubble-assistant'}>
+                      {isUser ? (
+                        <p style={{ margin: 0, color: '#ffffff' }}>{msg.text}</p>
+                      ) : (
+                        <AiMessageContent content={msg.text} isDark={isDark} />
+                      )}
 
+                      {/* Footer Metadata */}
                       <div
                         style={{
-                          fontSize: '0.65rem',
-                          color: isUser ? 'rgba(255, 255, 255, 0.7)' : '#64748b',
-                          marginTop: '4px',
+                          fontSize: '0.68rem',
+                          color: isUser ? 'rgba(255, 255, 255, 0.75)' : (isDark ? '#64748b' : '#94a3b8'),
+                          marginTop: '6px',
                           display: 'flex',
                           alignItems: 'center',
-                          gap: '6px',
-                          justifyContent: isUser ? 'flex-end' : 'flex-start'
+                          gap: '8px',
+                          justifyContent: isUser ? 'flex-end' : 'space-between'
                         }}
                       >
-                        <span>{msg.timestamp}</span>
-                        {msg.aiEngine && <span>• {msg.aiEngine}</span>}
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          <span>{msg.timestamp}</span>
+                          {msg.aiEngine && <span>• {msg.aiEngine}</span>}
+                        </div>
+
+                        {!isUser && (
+                          <button
+                            onClick={() => copyToClipboard(msg.id, msg.text)}
+                            title="Copy reply text"
+                            style={{
+                              background: 'transparent',
+                              border: 'none',
+                              color: copiedId === msg.id ? '#10b981' : (isDark ? '#64748b' : '#94a3b8'),
+                              cursor: 'pointer',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '3px',
+                              padding: '2px 4px',
+                              fontSize: '0.68rem',
+                              borderRadius: '4px'
+                            }}
+                          >
+                            {copiedId === msg.id ? (
+                              <>
+                                <Check size={11} /> Copied!
+                              </>
+                            ) : (
+                              <>
+                                <Copy size={11} /> Copy
+                              </>
+                            )}
+                          </button>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -465,28 +437,30 @@ export default function AiChatWidget() {
                     width: '28px',
                     height: '28px',
                     borderRadius: '8px',
-                    background: 'rgba(99, 102, 241, 0.25)',
+                    background: isDark ? 'rgba(99, 102, 241, 0.25)' : '#ede9fe',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center'
                   }}
                 >
-                  <Bot size={14} color="#818cf8" />
+                  <Bot size={14} color="#6366f1" />
                 </div>
                 <div
                   style={{
                     padding: '10px 14px',
                     borderRadius: '16px',
-                    background: 'rgba(30, 41, 59, 0.85)',
-                    border: '1px solid rgba(255, 255, 255, 0.08)',
+                    background: isDark ? 'rgba(30, 41, 59, 0.85)' : '#ffffff',
+                    border: isDark ? '1px solid rgba(255, 255, 255, 0.08)' : '1px solid #e2e8f0',
                     display: 'flex',
-                    gap: '4px',
-                    alignItems: 'center'
+                    gap: '5px',
+                    alignItems: 'center',
+                    boxShadow: isDark ? 'none' : '0 2px 8px -2px rgba(15, 23, 42, 0.06)'
                   }}
                 >
-                  <span className="dot-flashing" style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#38bdf8', animation: 'pulse 1s infinite' }} />
-                  <span className="dot-flashing" style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#6366f1', animation: 'pulse 1s infinite 0.2s' }} />
-                  <span className="dot-flashing" style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#a855f7', animation: 'pulse 1s infinite 0.4s' }} />
+                  <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#0284c7', animation: 'bounce 1s infinite' }} />
+                  <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#6366f1', animation: 'bounce 1s infinite 0.2s' }} />
+                  <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#a855f7', animation: 'bounce 1s infinite 0.4s' }} />
+                  <span style={{ fontSize: '0.75rem', color: isDark ? '#94a3b8' : '#64748b', marginLeft: '4px' }}>Thinking...</span>
                 </div>
               </div>
             )}
@@ -497,9 +471,9 @@ export default function AiChatWidget() {
           {suggestions && suggestions.length > 0 && (
             <div
               style={{
-                padding: '8px 16px',
-                borderTop: '1px solid rgba(255, 255, 255, 0.05)',
-                background: 'rgba(15, 23, 42, 0.6)',
+                padding: '8px 14px',
+                borderTop: isDark ? '1px solid rgba(255, 255, 255, 0.06)' : '1px solid #e2e8f0',
+                background: isDark ? 'rgba(15, 23, 42, 0.7)' : '#f8fafc',
                 overflowX: 'auto',
                 whiteSpace: 'nowrap',
                 display: 'flex',
@@ -511,27 +485,9 @@ export default function AiChatWidget() {
                   key={sIdx}
                   onClick={() => handleSend(sug)}
                   disabled={loading}
-                  style={{
-                    padding: '5px 12px',
-                    borderRadius: '999px',
-                    background: 'rgba(56, 189, 248, 0.1)',
-                    border: '1px solid rgba(56, 189, 248, 0.25)',
-                    color: '#38bdf8',
-                    fontSize: '0.73rem',
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                    transition: 'all 0.2s ease',
-                    flexShrink: 0
-                  }}
-                  onMouseEnter={(e) => {
-                    e.currentTarget.style.background = 'rgba(56, 189, 248, 0.2)';
-                    e.currentTarget.style.transform = 'translateY(-1px)';
-                  }}
-                  onMouseLeave={(e) => {
-                    e.currentTarget.style.background = 'rgba(56, 189, 248, 0.1)';
-                    e.currentTarget.style.transform = 'translateY(0)';
-                  }}
+                  className="ai-suggestion-chip"
                 >
+                  <Sparkles size={11} style={{ opacity: 0.8 }} />
                   {sug}
                 </button>
               ))}
@@ -541,9 +497,9 @@ export default function AiChatWidget() {
           {/* Input Box */}
           <div
             style={{
-              padding: '12px 16px',
-              borderTop: '1px solid rgba(255, 255, 255, 0.08)',
-              background: 'rgba(30, 41, 59, 0.5)',
+              padding: '12px 14px',
+              borderTop: isDark ? '1px solid rgba(255, 255, 255, 0.08)' : '1px solid #e2e8f0',
+              background: isDark ? 'rgba(30, 41, 59, 0.6)' : '#ffffff',
               display: 'flex',
               gap: '8px',
               alignItems: 'center'
@@ -556,38 +512,30 @@ export default function AiChatWidget() {
               onKeyDown={handleKeyPress}
               placeholder={isAdmin ? 'Ask about users, revenue, subscriptions...' : 'Ask about plans, expiries, invoices...'}
               disabled={loading}
-              style={{
-                flex: 1,
-                padding: '10px 14px',
-                borderRadius: '12px',
-                background: 'rgba(15, 23, 42, 0.7)',
-                border: '1px solid rgba(255, 255, 255, 0.12)',
-                color: '#f8fafc',
-                fontSize: '0.85rem',
-                outline: 'none'
-              }}
-              onFocus={(e) => (e.target.style.borderColor = '#38bdf8')}
-              onBlur={(e) => (e.target.style.borderColor = 'rgba(255, 255, 255, 0.12)')}
+              className="ai-chat-input"
             />
             <button
               onClick={() => handleSend()}
               disabled={!input.trim() || loading}
               style={{
-                width: '40px',
-                height: '40px',
-                borderRadius: '12px',
-                background: !input.trim() || loading ? 'rgba(255, 255, 255, 0.1)' : 'linear-gradient(135deg, #0284c7, #6366f1)',
+                width: '38px',
+                height: '38px',
+                borderRadius: '50%',
+                background: !input.trim() || loading
+                  ? (isDark ? 'rgba(255, 255, 255, 0.1)' : '#e2e8f0')
+                  : 'linear-gradient(135deg, #0284c7, #2563eb)',
                 border: 'none',
-                color: '#ffffff',
+                color: !input.trim() || loading ? '#94a3b8' : '#ffffff',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
                 cursor: !input.trim() || loading ? 'not-allowed' : 'pointer',
                 transition: 'all 0.2s',
-                boxShadow: !input.trim() || loading ? 'none' : '0 0 15px rgba(56, 189, 248, 0.4)'
+                flexShrink: 0,
+                boxShadow: !input.trim() || loading ? 'none' : '0 4px 12px rgba(2, 132, 199, 0.35)'
               }}
             >
-              <Send size={16} />
+              <Send size={15} />
             </button>
           </div>
         </div>
