@@ -1,5 +1,6 @@
 package com.subtrack.subscriptionservice.service.ai;
 
+import com.subtrack.subscriptionservice.dto.ChatMessageDto;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -9,7 +10,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
 
 import java.time.Duration;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 @Service
@@ -45,12 +48,35 @@ public class OllamaService {
     }
 
     public String generateResponse(String systemPrompt, String userMessage) {
+        return generateResponse(systemPrompt, userMessage, Collections.emptyList());
+    }
+
+    public String generateResponse(String systemPrompt, String userMessage, List<ChatMessageDto> history) {
         try {
             String url = ollamaBaseUrl + "/api/generate";
 
+            StringBuilder promptBuilder = new StringBuilder();
+            promptBuilder.append(systemPrompt).append("\n\n");
+
+            // Append conversational history if present to maintain multi-turn context
+            if (history != null && !history.isEmpty()) {
+                promptBuilder.append("--- PREVIOUS CONVERSATION HISTORY ---\n");
+                int start = Math.max(0, history.size() - 6);
+                for (int i = start; i < history.size(); i++) {
+                    ChatMessageDto h = history.get(i);
+                    if (h != null && h.getText() != null) {
+                        String sender = "user".equalsIgnoreCase(h.getSender()) ? "User" : "Assistant";
+                        promptBuilder.append(sender).append(": ").append(h.getText()).append("\n");
+                    }
+                }
+                promptBuilder.append("--- END OF HISTORY ---\n\n");
+            }
+
+            promptBuilder.append("Current User Question: ").append(userMessage).append("\nAnswer:\n");
+
             Map<String, Object> payload = new HashMap<>();
             payload.put("model", ollamaModel);
-            payload.put("prompt", systemPrompt + "\nUser Question: " + userMessage + "\nAnswer:\n");
+            payload.put("prompt", promptBuilder.toString());
             payload.put("stream", false);
 
             HttpHeaders headers = new HttpHeaders();

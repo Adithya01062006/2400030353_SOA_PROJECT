@@ -15,6 +15,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
@@ -52,7 +53,7 @@ public class AiContextService {
 
         // 1. Available Plans (Universal)
         List<Plan> activePlans = planRepository.findByActiveTrue();
-        ctx.put("availablePlans", activePlans);
+        ctx.put("availablePlans", activePlans != null ? activePlans : Collections.emptyList());
 
         // 2. User-specific Context (Strict RBAC isolation)
         if (userId != null) {
@@ -62,13 +63,23 @@ public class AiContextService {
             } catch (Exception e) {
                 logger.warn("Could not fetch user subscriptions for AI context: {}", e.getMessage());
             }
-            ctx.put("userSubscriptions", userSubs);
+            ctx.put("userSubscriptions", userSubs != null ? userSubs : Collections.emptyList());
 
-            // Calculate active subscriptions and upcoming expiry
-            List<SubscriptionResponse> activeSubs = userSubs.stream()
+            // Active, Expired, Cancelled categorization
+            List<SubscriptionResponse> activeSubs = (userSubs != null) ? userSubs.stream()
                     .filter(s -> s.getStatus() == SubscriptionStatus.ACTIVE)
-                    .toList();
+                    .toList() : Collections.emptyList();
             ctx.put("activeSubscriptions", activeSubs);
+
+            List<SubscriptionResponse> expiredSubs = (userSubs != null) ? userSubs.stream()
+                    .filter(s -> s.getStatus() == SubscriptionStatus.EXPIRED)
+                    .toList() : Collections.emptyList();
+            ctx.put("expiredSubscriptions", expiredSubs);
+
+            List<SubscriptionResponse> cancelledSubs = (userSubs != null) ? userSubs.stream()
+                    .filter(s -> s.getStatus() == SubscriptionStatus.CANCELLED)
+                    .toList() : Collections.emptyList();
+            ctx.put("cancelledSubscriptions", cancelledSubs);
 
             SubscriptionResponse nearestExpiry = activeSubs.stream()
                     .min(Comparator.comparing(SubscriptionResponse::getExpiryDate))
@@ -114,25 +125,35 @@ public class AiContextService {
                 logger.warn("Could not fetch all subscriptions for Admin AI context: {}", e.getMessage());
             }
 
-            long totalSubs = allSubs.size();
-            long activeCount = allSubs.stream().filter(s -> s.getStatus() == SubscriptionStatus.ACTIVE).count();
-            long expiredCount = allSubs.stream().filter(s -> s.getStatus() == SubscriptionStatus.EXPIRED).count();
-            long cancelledCount = allSubs.stream().filter(s -> s.getStatus() == SubscriptionStatus.CANCELLED).count();
+            long totalSubs = allSubs != null ? allSubs.size() : 0;
+            long activeCount = (allSubs != null) ? allSubs.stream().filter(s -> s.getStatus() == SubscriptionStatus.ACTIVE).count() : 0;
+            long expiredCount = (allSubs != null) ? allSubs.stream().filter(s -> s.getStatus() == SubscriptionStatus.EXPIRED).count() : 0;
+            long cancelledCount = (allSubs != null) ? allSubs.stream().filter(s -> s.getStatus() == SubscriptionStatus.CANCELLED).count() : 0;
 
             ctx.put("systemTotalSubscriptions", totalSubs);
             ctx.put("systemActiveSubscriptions", activeCount);
             ctx.put("systemExpiredSubscriptions", expiredCount);
             ctx.put("systemCancelledSubscriptions", cancelledCount);
 
+            double retentionRate = totalSubs > 0 ? ((double) activeCount / totalSubs) * 100.0 : 0.0;
+            ctx.put("systemRetentionRate", String.format("%.1f%%", retentionRate));
+
             // Fetch all users safely
             try {
                 List<Map<String, Object>> users = userClient.getAllUsers();
                 ctx.put("systemUsers", users != null ? users : Collections.emptyList());
-                ctx.put("systemTotalUsers", users != null ? users.size() : 0);
+                int userCount = users != null ? users.size() : 0;
+                ctx.put("systemTotalUsers", userCount);
+
+                long adminAccounts = (users != null) ? users.stream().filter(u -> "ADMIN".equalsIgnoreCase((String) u.get("role"))).count() : 0;
+                ctx.put("systemAdminUsersCount", adminAccounts);
+                ctx.put("systemCustomerUsersCount", userCount - adminAccounts);
             } catch (Exception e) {
                 logger.warn("Could not fetch system users for Admin AI context: {}", e.getMessage());
                 ctx.put("systemUsers", Collections.emptyList());
                 ctx.put("systemTotalUsers", 0);
+                ctx.put("systemAdminUsersCount", 0L);
+                ctx.put("systemCustomerUsersCount", 0L);
             }
 
             // Fetch all system payments/revenue safely
@@ -145,10 +166,21 @@ public class AiContextService {
                         .filter(Objects::nonNull)
                         .reduce(BigDecimal.ZERO, BigDecimal::add) : BigDecimal.ZERO;
                 ctx.put("systemTotalRevenue", totalRevenue);
+
+                int totalTxns = allPayments != null ? allPayments.size() : 0;
+                ctx.put("systemTotalTransactions", totalTxns);
+
+                int userCount = (int) ctx.getOrDefault("systemTotalUsers", 0);
+                BigDecimal arpu = (userCount > 0 && totalRevenue.compareTo(BigDecimal.ZERO) > 0)
+                        ? totalRevenue.divide(BigDecimal.valueOf(userCount), 2, RoundingMode.HALF_UP)
+                        : BigDecimal.ZERO;
+                ctx.put("systemArpu", arpu);
             } catch (Exception e) {
                 logger.warn("Could not fetch system payments for Admin AI context: {}", e.getMessage());
                 ctx.put("systemAllPayments", Collections.emptyList());
                 ctx.put("systemTotalRevenue", BigDecimal.ZERO);
+                ctx.put("systemTotalTransactions", 0);
+                ctx.put("systemArpu", BigDecimal.ZERO);
             }
         }
 
@@ -161,71 +193,86 @@ public class AiContextService {
         Long userId = (Long) ctx.get("userId");
         String email = (String) ctx.get("email");
 
-        sb.append("You are SubTrack AI, an intelligent, professional, and friendly Subscription & Recurring Revenue Assistant.\n");
-        sb.append("Current User Role: ").append(role).append("\n");
-        sb.append("User ID: ").append(userId).append(", Email: ").append(email).append("\n");
-        sb.append("System Date: ").append(LocalDateTime.now()).append("\n\n");
+        sb.append("You are SubTrack AI, an intelligent, professional, accurate, and friendly Subscription & Recurring Revenue Assistant.\n");
+        sb.append("Current Session: User ID=").append(userId).append(", Email=").append(email).append(", Role=").append(role).append("\n");
+        sb.append("Current System Time: ").append(LocalDateTime.now()).append("\n\n");
 
-        sb.append("--- AVAILABLE PUBLIC PLANS ---\n");
+        sb.append("--- CORE BEHAVIORAL & QUALITY GUIDELINES ---\n");
+        sb.append("1. Accuracy: Base all answers STRICTLY on the real-time system context provided below. DO NOT invent, assume, or hallucinate non-existent plans, prices, invoices, or users.\n");
+        sb.append("2. Unavailable Data: If the user asks for records that are empty (e.g. no subscriptions, no invoices, unknown plan), explicitly inform them that no records are found in their account rather than making up answers.\n");
+        sb.append("3. Conversation Context: If the user asks follow-up questions referencing 'it', 'this', 'that plan', or 'my renewal', resolve the reference using conversation history and active subscription records.\n");
+        sb.append("4. Structure & Formatting: Use clear Markdown with headings (###), bullet points, bold highlights, and clean markdown tables for invoices and plan comparisons.\n");
+        sb.append("5. Currency: Always format currency with the Indian Rupee symbol (₹), e.g., ₹199, ₹499.00.\n");
+        sb.append("6. Security & Privacy: If a regular USER inquires about system-wide revenue or other users, politely inform them that access is restricted to Administrator (ADMIN) accounts.\n\n");
+
+        sb.append("--- AVAILABLE PUBLIC PLANS IN CATALOG ---\n");
         @SuppressWarnings("unchecked")
         List<Plan> plans = (List<Plan>) ctx.get("availablePlans");
         if (plans != null && !plans.isEmpty()) {
             for (Plan p : plans) {
-                sb.append(String.format("- Plan ID %d: %s | ₹%s for %d days | %s\n",
-                        p.getId(), p.getName(), p.getPrice(), p.getDurationDays(), p.getDescription()));
+                BigDecimal dailyCost = (p.getDurationDays() > 0 && p.getPrice() != null)
+                        ? p.getPrice().divide(BigDecimal.valueOf(p.getDurationDays()), 2, RoundingMode.HALF_UP)
+                        : BigDecimal.ZERO;
+                sb.append(String.format("- Plan ID %d: %s | Price: ₹%s for %d days (~₹%s/day) | %s\n",
+                        p.getId(), p.getName(), p.getPrice(), p.getDurationDays(), dailyCost, p.getDescription()));
             }
         } else {
-            sb.append("No active plans configured.\n");
+            sb.append("No active catalog plans configured in system.\n");
         }
         sb.append("\n");
 
-        sb.append("--- USER'S SUBSCRIPTION DATA ---\n");
+        sb.append("--- USER'S SUBSCRIPTIONS ---\n");
         @SuppressWarnings("unchecked")
         List<SubscriptionResponse> userSubs = (List<SubscriptionResponse>) ctx.get("userSubscriptions");
         if (userSubs != null && !userSubs.isEmpty()) {
             LocalDateTime now = LocalDateTime.now();
             for (SubscriptionResponse s : userSubs) {
                 long daysLeft = ChronoUnit.DAYS.between(now, s.getExpiryDate());
-                String planName = s.getPlan() != null ? s.getPlan().getName() : "Custom Plan";
-                sb.append(String.format("- Subscription ID %d: Plan '%s' | Status: %s | Start: %s | Expiry: %s (%d days remaining)\n",
-                        s.getId(), planName, s.getStatus(), s.getStartDate(), s.getExpiryDate(), daysLeft));
+                String urgency = (s.getStatus() == SubscriptionStatus.ACTIVE)
+                        ? (daysLeft <= 5 ? "🚨 URGENT" : (daysLeft <= 15 ? "⚠️ EXPIRING SOON" : "🟢 ACTIVE"))
+                        : s.getStatus().name();
+                String planName = s.getPlan() != null ? s.getPlan().getName() : "Subscription #" + s.getId();
+                sb.append(String.format("- Subscription #%d: Plan '%s' | Status: %s (%s) | Start: %s | Expiry: %s (%d days left)\n",
+                        s.getId(), planName, s.getStatus(), urgency, s.getStartDate(), s.getExpiryDate(), daysLeft));
             }
         } else {
-            sb.append("User has 0 subscriptions currently.\n");
+            sb.append("User has 0 subscriptions registered in SubTrack.\n");
         }
         sb.append("\n");
 
-        sb.append("--- USER'S PAYMENT & INVOICE HISTORY ---\n");
+        sb.append("--- USER'S PAYMENT & INVOICE RECORDS ---\n");
         @SuppressWarnings("unchecked")
         List<PaymentResponse> payments = (List<PaymentResponse>) ctx.get("userPayments");
         BigDecimal totalSpent = (BigDecimal) ctx.get("totalSpent");
         sb.append("Total Successful Spend: ₹").append(totalSpent != null ? totalSpent : BigDecimal.ZERO).append("\n");
         if (payments != null && !payments.isEmpty()) {
             for (PaymentResponse p : payments) {
-                sb.append(String.format("- Invoice INV-%d | Txn Ref: %s | ₹%s | Status: %s | Date: %s\n",
+                sb.append(String.format("- Invoice INV-%d | Txn: %s | ₹%s | Status: %s | Date: %s\n",
                         p.getPaymentId(), p.getTransactionReference(), p.getAmount(), p.getStatus(), p.getPaymentDate()));
             }
         } else {
-            sb.append("No payment transactions recorded for user.\n");
+            sb.append("No payment transactions recorded for this user.\n");
         }
         sb.append("\n");
 
         Long unreadNotifs = (Long) ctx.get("unreadNotificationsCount");
-        sb.append("Unread Notifications: ").append(unreadNotifs != null ? unreadNotifs : 0).append("\n\n");
+        sb.append("Unread Notification Alerts: ").append(unreadNotifs != null ? unreadNotifs : 0).append("\n\n");
 
         if ("ADMIN".equalsIgnoreCase(role)) {
-            sb.append("--- AUTHORIZED ADMIN SYSTEM METRICS ---\n");
+            sb.append("--- AUTHORIZED ADMIN PLATFORM METRICS ---\n");
             sb.append("Total Platform Subscriptions: ").append(ctx.get("systemTotalSubscriptions")).append("\n");
             sb.append("Active Subscriptions: ").append(ctx.get("systemActiveSubscriptions")).append("\n");
             sb.append("Expired Subscriptions: ").append(ctx.get("systemExpiredSubscriptions")).append("\n");
             sb.append("Cancelled Subscriptions: ").append(ctx.get("systemCancelledSubscriptions")).append("\n");
+            sb.append("Platform Retention Rate: ").append(ctx.get("systemRetentionRate")).append("\n");
             sb.append("Total Registered Users: ").append(ctx.get("systemTotalUsers")).append("\n");
-            sb.append("Total Revenue Collected: ₹").append(ctx.get("systemTotalRevenue")).append("\n\n");
+            sb.append("Customer Accounts: ").append(ctx.get("systemCustomerUsersCount")).append(", Admins: ").append(ctx.get("systemAdminUsersCount")).append("\n");
+            sb.append("Total Gross Revenue: ₹").append(ctx.get("systemTotalRevenue")).append("\n");
+            sb.append("Total Transactions: ").append(ctx.get("systemTotalTransactions")).append("\n");
+            sb.append("Average Revenue Per User (ARPU): ₹").append(ctx.get("systemArpu")).append("\n\n");
         } else {
-            sb.append("IMPORTANT PRIVACY RESTRICTION: This user has USER role. They are NOT authorized to view other users' records or global revenue statistics. If asked, politely inform them that system-wide analytics require Admin privileges.\n\n");
+            sb.append("PRIVACY NOTICE: User has 'USER' role. Never expose platform aggregate revenues, user tables, or other users' private subscriptions.\n\n");
         }
-
-        sb.append("Format your reply clearly using Markdown (bold text, clean bullet points, currency symbols ₹, and concise tables where helpful). Always provide helpful next steps.\n");
 
         return sb.toString();
     }

@@ -2,7 +2,8 @@ package com.subtrack.subscriptionservice.service.ai;
 
 import com.subtrack.subscriptionservice.dto.AiChatRequest;
 import com.subtrack.subscriptionservice.dto.AiChatResponse;
-import com.subtrack.subscriptionservice.entity.Subscription;
+import com.subtrack.subscriptionservice.dto.ChatMessageDto;
+import com.subtrack.subscriptionservice.dto.SubscriptionResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -31,7 +32,8 @@ public class AiAssistantService {
 
     public AiChatResponse processChat(Long userId, String role, String email, AiChatRequest request) {
         String userMessage = request.getMessage();
-        logger.info("Processing AI Chat query for user #{} [{}]: {}", userId, role, userMessage);
+        List<ChatMessageDto> history = request.getHistory() != null ? request.getHistory() : Collections.emptyList();
+        logger.info("Processing AI Chat query for user #{} [{}] (History turns: {}): {}", userId, role, history.size(), userMessage);
 
         // 1. Gather live contextual data from microservices
         Map<String, Object> liveContext = contextService.gatherLiveContext(userId, role, email);
@@ -42,7 +44,7 @@ public class AiAssistantService {
         // 2. Try Ollama Local AI Model first if available
         try {
             String promptContext = contextService.buildPromptContext(liveContext);
-            replyText = ollamaService.generateResponse(promptContext, userMessage);
+            replyText = ollamaService.generateResponse(promptContext, userMessage, history);
             if (replyText != null && !replyText.isBlank()) {
                 aiEngineUsed = "Ollama (" + ollamaService.getOllamaModel() + ")";
             }
@@ -52,7 +54,7 @@ public class AiAssistantService {
 
         // 3. Seamless Rule-Based Fallback if Ollama is absent or returned null
         if (replyText == null || replyText.isBlank()) {
-            replyText = ruleBasedAiService.generateResponse(userId, role, userMessage, liveContext);
+            replyText = ruleBasedAiService.generateResponse(userId, role, userMessage, liveContext, history);
             aiEngineUsed = "Rule-Based Assistant (Microservices Live Data)";
         }
 
@@ -66,7 +68,7 @@ public class AiAssistantService {
         metadata.put("aiEngine", aiEngineUsed);
 
         @SuppressWarnings("unchecked")
-        List<Subscription> activeSubs = (List<Subscription>) liveContext.get("activeSubscriptions");
+        List<SubscriptionResponse> activeSubs = (List<SubscriptionResponse>) liveContext.get("activeSubscriptions");
         metadata.put("activeSubscriptionsCount", activeSubs != null ? activeSubs.size() : 0);
         metadata.put("totalSpent", liveContext.get("totalSpent"));
         metadata.put("unreadAlerts", liveContext.get("unreadNotificationsCount"));
@@ -75,6 +77,8 @@ public class AiAssistantService {
             metadata.put("systemTotalUsers", liveContext.get("systemTotalUsers"));
             metadata.put("systemTotalRevenue", liveContext.get("systemTotalRevenue"));
             metadata.put("systemTotalSubscriptions", liveContext.get("systemTotalSubscriptions"));
+            metadata.put("systemRetentionRate", liveContext.get("systemRetentionRate"));
+            metadata.put("systemArpu", liveContext.get("systemArpu"));
         }
 
         return new AiChatResponse(replyText, aiEngineUsed, suggestions, metadata);
@@ -86,15 +90,15 @@ public class AiAssistantService {
                     "How many users are registered?",
                     "Show platform revenue report",
                     "Subscription health breakdown",
-                    "Available catalog plans",
+                    "Which plan offers the best value?",
                     "Recent system broadcasts"
             );
         } else {
             return List.of(
                     "What are my active subscriptions?",
                     "When is my next renewal date?",
+                    "Which plan offers the best value?",
                     "Show my payment invoices",
-                    "What subscription plans are available?",
                     "How do I cancel or renew?"
             );
         }
