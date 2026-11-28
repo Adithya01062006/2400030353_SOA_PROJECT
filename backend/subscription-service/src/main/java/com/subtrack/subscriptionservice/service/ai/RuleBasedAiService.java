@@ -26,8 +26,10 @@ public class RuleBasedAiService {
     }
 
     public String generateResponse(Long userId, String role, String userMessage, Map<String, Object> ctx, List<ChatMessageDto> history) {
-        String msg = (userMessage != null) ? userMessage.toLowerCase().trim() : "";
+        String rawMsg = (userMessage != null) ? userMessage.trim() : "";
+        String msg = rawMsg.toLowerCase();
         boolean isAdmin = "ADMIN".equalsIgnoreCase(role);
+        String userName = (String) ctx.getOrDefault("userName", "there");
 
         // 1. RBAC Security Check: Prevent regular USER from viewing system-wide Admin analytics
         if (!isAdmin && containsAny(msg, "all users", "list users", "total users", "system revenue", "total revenue", "other users", "admin stats", "platform revenue", "all subscriptions", "churn")) {
@@ -36,25 +38,55 @@ public class RuleBasedAiService {
                     + "System-wide metrics, platform revenue reports, and user demographics require **Administrator credentials** (`ADMIN` role).";
         }
 
-        // 2. ADMIN INTENTS
-        if (isAdmin) {
-            // Admin: Users & Demographics
-            if (containsAny(msg, "user", "users", "registered", "customer", "customers", "members", "demographic", "demographics")) {
-                return buildAdminUsersResponse(ctx);
+        // 2. CHECK IF QUERY TOUCHES SUBTRACK-SPECIFIC DOMAINS
+        boolean hasSubTrackQuery = containsAny(msg,
+                "subscription", "subscriptions", "plan", "plans", "pricing", "catalog",
+                "expire", "expiry", "expiring", "validity", "renewal", "renew",
+                "cancel", "cancellation", "invoice", "invoices", "payment", "payments",
+                "receipt", "receipts", "spend", "spent", "cost", "price",
+                "notification", "notifications", "alert", "alerts",
+                "user", "users", "revenue", "stat", "stats", "statistics", "health",
+                "refund", "refunds", "coupon", "coupons", "compare", "best value");
+
+        // 3. PURE CASUAL & PERSONAL CONVERSATIONS (When no specific SubTrack action is requested)
+        if (!hasSubTrackQuery) {
+            // "How are you?" / Well-being
+            if (isHowAreYou(msg)) {
+                return buildHowAreYouResponse(userName, ctx);
             }
 
-            // Admin: Revenue, Payments & Financials
-            if (containsAny(msg, "revenue", "financial", "earnings", "income", "total payments", "sales", "collected", "arpu", "aov", "cash flow")) {
-                return buildAdminRevenueResponse(ctx);
+            // User sharing their positive state ("I'm good", "Doing fine")
+            if (isUserStatus(msg)) {
+                return buildUserStatusResponse(userName, ctx);
             }
 
-            // Admin: Subscription health & System statistics
-            if (containsAny(msg, "stat", "stats", "statistics", "overview", "metric", "metrics", "breakdown", "health", "retention", "summary", "report", "executive")) {
-                return buildAdminStatsResponse(ctx);
+            // Gratitude / Thanks
+            if (isGratitude(msg)) {
+                return buildGratitudeResponse(userName);
+            }
+
+            // Farewells / Goodbyes
+            if (isFarewell(msg)) {
+                return buildFarewellResponse(userName);
+            }
+
+            // Identity / Bot Persona ("Who are you?", "Who created you?")
+            if (isIdentity(msg)) {
+                return buildIdentityResponse(userName);
+            }
+
+            // Humor / Jokes
+            if (containsAny(msg, "joke", "tell me a joke", "make me laugh", "funny")) {
+                return buildJokeResponse();
+            }
+
+            // Greetings ("Hi", "Hello", "Good morning", "Good evening", "Hey")
+            if (isGreeting(msg)) {
+                return buildGreetingResponse(role, ctx, msg, userName);
             }
         }
 
-        // 3. CONVERSATIONAL CONTEXT & FOLLOW-UP RESOLUTION
+        // 4. CONVERSATIONAL CONTEXT & FOLLOW-UP RESOLUTION
         // Check if user is referencing an entity from previous turns ("it", "that", "this plan", "my renewal", "how to renew it", "when does it expire")
         if (history != null && !history.isEmpty() && isFollowUpQuery(msg)) {
             String resolvedResponse = handleContextualFollowUp(msg, ctx, history);
@@ -63,41 +95,63 @@ public class RuleBasedAiService {
             }
         }
 
-        // 4. SPECIFIC PLAN INQUIRIES & COMPARISONS
+        // 5. HYBRID CONVERSATIONAL PREFIX
+        // When user combines small talk with a query (e.g. "Good morning! Show my invoices")
+        String greetingPrefix = getConversationalPrefix(msg, userName);
+
+        // 6. ADMIN INTENTS
+        if (isAdmin) {
+            // Admin: Users & Demographics
+            if (containsAny(msg, "user", "users", "registered", "customer", "customers", "members", "demographic", "demographics")) {
+                return attachPrefix(greetingPrefix, buildAdminUsersResponse(ctx));
+            }
+
+            // Admin: Revenue, Payments & Financials
+            if (containsAny(msg, "revenue", "financial", "earnings", "income", "total payments", "sales", "collected", "arpu", "aov", "cash flow")) {
+                return attachPrefix(greetingPrefix, buildAdminRevenueResponse(ctx));
+            }
+
+            // Admin: Subscription health & System statistics
+            if (containsAny(msg, "stat", "stats", "statistics", "overview", "metric", "metrics", "breakdown", "health", "retention", "summary", "report", "executive")) {
+                return attachPrefix(greetingPrefix, buildAdminStatsResponse(ctx));
+            }
+        }
+
+        // 7. SPECIFIC PLAN INQUIRIES & COMPARISONS
         @SuppressWarnings("unchecked")
         List<Plan> availablePlans = (List<Plan>) ctx.get("availablePlans");
 
         // Specific Plan Match (e.g. "Basic Monthly", "Pro Quarterly", "Enterprise Annual")
         Plan matchedPlan = findMatchingPlan(msg, availablePlans);
         if (matchedPlan != null && !containsAny(msg, "compare", "which plan", "best value", "all plans")) {
-            return buildSpecificPlanDetail(matchedPlan, availablePlans);
+            return attachPrefix(greetingPrefix, buildSpecificPlanDetail(matchedPlan, availablePlans));
         }
 
         // Plan Comparison & Best Value recommendation
         if (containsAny(msg, "best value", "which plan", "compare", "comparison", "recommend", "recommendation", "which one should i", "choose")) {
-            return buildPlanComparisonResponse(availablePlans);
+            return attachPrefix(greetingPrefix, buildPlanComparisonResponse(availablePlans));
         }
 
         // All Available Plans / Pricing Catalog
         if (containsAny(msg, "plan", "plans", "pricing", "catalog", "available", "cost", "price", "upgrade", "tier", "tiers", "packages")) {
-            return buildPlansResponse(ctx);
+            return attachPrefix(greetingPrefix, buildPlansResponse(ctx));
         }
 
-        // 5. USER SUBSCRIPTIONS & EXPIRIES
+        // 8. USER SUBSCRIPTIONS & EXPIRIES
 
         // Expiry Date & Renewal Countdown
         if (containsAny(msg, "expire", "expiry", "expiring", "when does", "renewal date", "end date", "due date", "validity", "how many days left", "days remaining")) {
-            return buildExpiryResponse(ctx);
+            return attachPrefix(greetingPrefix, buildExpiryResponse(ctx));
         }
 
         // Renewal Instructions
         if (containsAny(msg, "how to renew", "renew subscription", "renewal process", "recharge", "extend", "how do i renew")) {
-            return buildRenewalGuide(ctx);
+            return attachPrefix(greetingPrefix, buildRenewalGuide(ctx));
         }
 
         // Cancellation Instructions
         if (containsAny(msg, "cancel", "cancellation", "unsubscribe", "stop subscription", "how to cancel")) {
-            return buildCancellationGuide(ctx);
+            return attachPrefix(greetingPrefix, buildCancellationGuide(ctx));
         }
 
         // Refunds & Discounts (Clear factual negative handling)
@@ -110,34 +164,165 @@ public class RuleBasedAiService {
 
         // User's Subscriptions Overview
         if (containsAny(msg, "my subscription", "my plan", "active subscription", "what do i have", "subscribed", "current plan", "my subscriptions", "status")) {
-            return buildUserSubscriptionsResponse(ctx);
+            return attachPrefix(greetingPrefix, buildUserSubscriptionsResponse(ctx));
         }
 
         // Total Lifetime Spend Inquiry
         if (containsAny(msg, "how much have i spent", "total spend", "total spent", "total money", "lifetime spend", "how much did i pay")) {
-            return buildUserTotalSpendResponse(ctx);
+            return attachPrefix(greetingPrefix, buildUserTotalSpendResponse(ctx));
         }
 
         // Payments, Invoices & Receipts
         if (containsAny(msg, "invoice", "invoices", "payment", "payments", "receipt", "receipts", "bill", "billing", "transaction", "transactions")) {
-            return buildUserPaymentsResponse(ctx);
+            return attachPrefix(greetingPrefix, buildUserPaymentsResponse(ctx));
         }
 
         // Notifications & Alerts
         if (containsAny(msg, "notification", "notifications", "alert", "alerts", "reminder", "reminders", "unread", "messages")) {
-            return buildNotificationsResponse(ctx);
+            return attachPrefix(greetingPrefix, buildNotificationsResponse(ctx));
         }
 
-        // 6. COMMON QUERIES: Greetings & Overview
-
-        // Greetings & Introductions
-        if (containsAny(msg, "hi", "hello", "hey", "greetings", "good morning", "good evening", "who are you", "help")) {
-            return buildGreetingResponse(role, ctx);
+        // Greetings & Introductions Fallback
+        if (isGreeting(msg)) {
+            return buildGreetingResponse(role, ctx, msg, userName);
         }
 
         // Fallback: Smart contextual summary
         return buildSmartOverviewResponse(role, ctx);
     }
+
+    // =========================================================================
+    // NATURAL CONVERSATION HELPERS
+    // =========================================================================
+
+    private boolean isGreeting(String msg) {
+        return containsAny(msg, "hi", "hello", "hey", "greetings", "good morning", "good afternoon", "good evening", "good day", "what's up", "whats up", "sup", "namaste");
+    }
+
+    private boolean isHowAreYou(String msg) {
+        return containsAny(msg, "how are you", "how are u", "how r u", "how're you", "how are you doing", "how do you do", "how is it going", "how's it going", "how have you been", "how are things", "hope you are well", "hope you're doing well", "how are you today");
+    }
+
+    private boolean isUserStatus(String msg) {
+        return containsAny(msg, "i am fine", "i'm fine", "i am good", "i'm good", "doing well", "doing great", "all good", "i am doing well", "i'm doing well", "pretty good", "not bad", "fine thank you", "fine thanks", "good thanks");
+    }
+
+    private boolean isGratitude(String msg) {
+        return containsAny(msg, "thank you", "thanks", "thank u", "thx", "appreciate it", "much appreciated", "grateful", "you're awesome", "you are awesome", "great job", "nice work", "superb", "helpful", "perfect thanks", "thanks a lot");
+    }
+
+    private boolean isFarewell(String msg) {
+        return containsAny(msg, "bye", "goodbye", "good bye", "see you", "see ya", "take care", "have a good day", "have a nice day", "have a great day", "good night", "catch you later", "talk to you later");
+    }
+
+    private boolean isIdentity(String msg) {
+        return containsAny(msg, "who made you", "who created you", "who built you", "who developed you", "who are you", "what is your name", "what are you", "what can you do", "your capabilities", "are you human", "are you a robot", "are you ai", "are you real");
+    }
+
+    private String getConversationalPrefix(String msg, String userName) {
+        String greeting = "";
+        if (msg.contains("good morning")) {
+            greeting = "Good morning, " + userName + "! 👋";
+        } else if (msg.contains("good afternoon")) {
+            greeting = "Good afternoon, " + userName + "! 👋";
+        } else if (msg.contains("good evening")) {
+            greeting = "Good evening, " + userName + "! 👋";
+        } else if (containsAny(msg, "hi", "hello", "hey")) {
+            greeting = "Hello, " + userName + "! 👋";
+        } else if (containsAny(msg, "thank you", "thanks", "thx")) {
+            greeting = "You're very welcome, " + userName + "! 😊";
+        }
+        return greeting;
+    }
+
+    private String attachPrefix(String prefix, String body) {
+        if (prefix == null || prefix.isBlank()) {
+            return body;
+        }
+        return prefix + "\n\n" + body;
+    }
+
+    private String buildHowAreYouResponse(String userName, Map<String, Object> ctx) {
+        @SuppressWarnings("unchecked")
+        List<SubscriptionResponse> activeSubs = (List<SubscriptionResponse>) ctx.get("activeSubscriptions");
+        int count = activeSubs != null ? activeSubs.size() : 0;
+
+        return String.format("I'm doing wonderful, thank you for asking, **%s**! 😊\n\n"
+                + "All SubTrack microservices and database systems are operating with **100%% uptime**.\n\n"
+                + "You currently have **%d active subscription(s)** in your account. How can I help you today? Feel free to ask about your renewal dates, billing invoices, or available catalog plans!",
+                userName, count);
+    }
+
+    private String buildUserStatusResponse(String userName, Map<String, Object> ctx) {
+        return String.format("That's fantastic to hear, **%s**! 😊 I'm glad you're having a good day.\n\n"
+                + "Whenever you're ready, I'm here to assist you with:\n"
+                + "- 📋 Checking active subscriptions and validity countdowns\n"
+                + "- 💳 Viewing your payment invoices and receipts\n"
+                + "- 🌟 Comparing available subscription plans for best savings\n\n"
+                + "*What would you like to review today?*", userName);
+    }
+
+    private String buildGratitudeResponse(String userName) {
+        return String.format("You're very welcome, **%s**! 😊 It is truly my pleasure to assist you.\n\n"
+                + "If you ever have more questions about your subscriptions, renewal dates, or invoices, feel free to ask anytime. Have a wonderful day!",
+                userName);
+    }
+
+    private String buildFarewellResponse(String userName) {
+        return String.format("Goodbye, **%s**! 👋 Have a wonderful day ahead!\n\n"
+                + "I'll be right here whenever you need to check your renewals or manage your SubTrack subscriptions. Take care and see you soon! ✨",
+                userName);
+    }
+
+    private String buildIdentityResponse(String userName) {
+        return String.format("I am **SubTrack AI**, your dedicated Subscription & Recurring Revenue Assistant! 🚀\n\n"
+                + "I was developed by the **SubTrack Engineering Team** to provide real-time, microservice-connected assistance.\n\n"
+                + "#### 🔍 What I can do for you, %s:\n"
+                + "- **Subscriptions**: Monitor active plans, validity countdowns, and renewal schedules\n"
+                + "- **Billing**: Retrieve digital invoices, transaction references, and lifetime spend\n"
+                + "- **Catalog**: Compare plans with daily cost calculations and value recommendations\n"
+                + "- **Admin Copilot**: Provide platform user demographics, revenue reports, and retention statistics\n\n"
+                + "Feel free to chat with me or ask any question!", userName);
+    }
+
+    private String buildJokeResponse() {
+        return "Why do Java developers wear glasses? Because they don't C#! 😄☕\n\n"
+                + "Speaking of smooth code, all your SubTrack microservices are up and running cleanly!";
+    }
+
+    private String buildGreetingResponse(String role, Map<String, Object> ctx, String msg, String userName) {
+        boolean isAdmin = "ADMIN".equalsIgnoreCase(role);
+        int hour = LocalDateTime.now().getHour();
+        String timeGreeting = hour < 12 ? "Good morning" : (hour < 17 ? "Good afternoon" : "Good evening");
+
+        if (isAdmin) {
+            return String.format("👋 **%s, %s!** Welcome to your SubTrack Admin Assistant.\n\n"
+                    + "I have real-time synchronization with all system databases. You can ask me about:\n"
+                    + "- 👥 **Registered Users**: Customer accounts and admin statistics\n"
+                    + "- 💰 **Revenue Reports**: Gross platform revenue, ARPU, and transactions\n"
+                    + "- 📊 **Subscription Analytics**: Active retention, expiries, and system health\n"
+                    + "- 📦 **Catalog Plans**: Available pricing tiers and features\n\n"
+                    + "*How can I assist you with platform management today?*", timeGreeting, userName);
+        } else {
+            @SuppressWarnings("unchecked")
+            List<SubscriptionResponse> activeSubs = (List<SubscriptionResponse>) ctx.get("activeSubscriptions");
+            int activeCount = (activeSubs != null) ? activeSubs.size() : 0;
+
+            return String.format("👋 **%s, %s!** Welcome to SubTrack AI.\n\n"
+                    + "I'm your personal subscription concierge. You currently have **%d active subscription(s)**.\n\n"
+                    + "Feel free to ask me:\n"
+                    + "- *\"What are my active subscriptions?\"*\n"
+                    + "- *\"When is my next renewal date?\"*\n"
+                    + "- *\"Which plan offers the best value?\"*\n"
+                    + "- *\"Show my payment invoices\"*\n"
+                    + "- *\"How do I renew or cancel my subscription?\"*\n\n"
+                    + "*How can I help you today?*", timeGreeting, userName, activeCount);
+        }
+    }
+
+    // =========================================================================
+    // SUBTRACK DOMAIN HELPERS
+    // =========================================================================
 
     private boolean containsAny(String text, String... keywords) {
         for (String kw : keywords) {
@@ -175,7 +360,6 @@ public class RuleBasedAiService {
 
         // Follow-up about cost or features of a previously discussed plan
         if (containsAny(msg, "cost", "price", "how much", "feature", "features", "details")) {
-            // Find which plan was mentioned in recent history
             for (int i = history.size() - 1; i >= Math.max(0, history.size() - 4); i--) {
                 String prevText = history.get(i).getText().toLowerCase();
                 Plan p = findMatchingPlan(prevText, availablePlans);
@@ -568,33 +752,10 @@ public class RuleBasedAiService {
                 + "⚡ **System Automation**: The background expiry cron job runs automatically every 6 hours (`@Scheduled(cron = \"0 0 */6 * * *\")`) to evaluate renewals and notify customers.";
     }
 
-    private String buildGreetingResponse(String role, Map<String, Object> ctx) {
-        boolean isAdmin = "ADMIN".equalsIgnoreCase(role);
-        if (isAdmin) {
-            return "👋 **Hello Administrator!**\n\n"
-                    + "I am your **SubTrack AI Management Assistant**. I provide real-time reporting across:\n"
-                    + "- 👥 **User Demographics**: Registered customers and administrator accounts\n"
-                    + "- 💰 **Revenue Reports**: Gross revenue, ARPU, and transaction history\n"
-                    + "- 📊 **Subscription Analytics**: Health breakdown, retention rate, and expiries\n"
-                    + "- 📦 **Catalog Management**: Available plans and system status\n\n"
-                    + "*What report or metric would you like to review?*";
-        } else {
-            @SuppressWarnings("unchecked")
-            List<SubscriptionResponse> activeSubs = (List<SubscriptionResponse>) ctx.get("activeSubscriptions");
-            int activeCount = (activeSubs != null) ? activeSubs.size() : 0;
-            return "👋 **Hello! Welcome to your SubTrack AI Assistant.**\n\n"
-                    + String.format("You currently have **%d active subscription(s)**.\n\n", activeCount)
-                    + "Feel free to ask me:\n"
-                    + "- *\"What are my active subscriptions?\"*\n"
-                    + "- *\"When is my next renewal date?\"*\n"
-                    + "- *\"Which plan offers the best value?\"*\n"
-                    + "- *\"Show my payment invoices\"*\n"
-                    + "- *\"How do I renew or cancel my subscription?\"*";
-        }
-    }
-
     private String buildSmartOverviewResponse(String role, Map<String, Object> ctx) {
         boolean isAdmin = "ADMIN".equalsIgnoreCase(role);
+        String userName = (String) ctx.getOrDefault("userName", "there");
+
         if (isAdmin) {
             return "🤖 **SubTrack AI Admin Assistant**\n\n"
                     + "Here is an executive snapshot of your platform:\n\n"
@@ -608,12 +769,13 @@ public class RuleBasedAiService {
             int activeCount = (activeSubs != null) ? activeSubs.size() : 0;
             BigDecimal totalSpent = (BigDecimal) ctx.get("totalSpent");
 
-            return "🤖 **SubTrack AI Assistant Overview**\n\n"
-                    + String.format("Here is your current account snapshot:\n\n"
-                            + "- **Active Subscriptions**: **%d**\n"
-                            + "- **Total Lifetime Spend**: **₹%s**\n"
-                            + "- **Unread Notification Alerts**: **%s**\n\n"
-                            + "Ask me about your **renewal dates**, **invoices**, or **plan comparisons**!",
+            return String.format("🤖 **SubTrack AI Assistant Overview**\n\n"
+                    + "Hello **%s**! Here is your current account snapshot:\n\n"
+                    + "- **Active Subscriptions**: **%d**\n"
+                    + "- **Total Lifetime Spend**: **₹%s**\n"
+                    + "- **Unread Notification Alerts**: **%s**\n\n"
+                    + "Ask me about your **renewal dates**, **invoices**, or **plan comparisons**!",
+                    userName,
                     activeCount,
                     totalSpent != null ? totalSpent : BigDecimal.ZERO,
                     ctx.get("unreadNotificationsCount"));

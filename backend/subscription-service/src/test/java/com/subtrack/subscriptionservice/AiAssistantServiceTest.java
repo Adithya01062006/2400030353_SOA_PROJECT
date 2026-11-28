@@ -196,4 +196,57 @@ public class AiAssistantServiceTest {
         assertEquals("Hello! Based on your SubTrack records, your Pro Quarterly plan is active.", response.getReply());
         assertEquals("Ollama (llama3)", response.getAiEngine());
     }
+
+    @Test
+    @DisplayName("Natural Conversation: User asks 'How are you?'")
+    void testNaturalHowAreYou() {
+        when(contextService.gatherLiveContext(eq(5L), eq("USER"), any())).thenReturn(sampleUserContext);
+        when(ollamaService.generateResponse(any(), any(), any())).thenReturn(null);
+
+        AiChatRequest request = new AiChatRequest("Hello! How are you doing today?", Collections.emptyList());
+        AiChatResponse response = aiAssistantService.processChat(5L, "USER", "john@subtrack.com", request);
+
+        assertNotNull(response);
+        assertTrue(response.getReply().contains("doing wonderful") || response.getReply().contains("thank you for asking"));
+    }
+
+    @Test
+    @DisplayName("Natural Conversation: User expresses gratitude 'Thank you!'")
+    void testNaturalGratitude() {
+        when(contextService.gatherLiveContext(eq(5L), eq("USER"), any())).thenReturn(sampleUserContext);
+        when(ollamaService.generateResponse(any(), any(), any())).thenReturn(null);
+
+        AiChatRequest request = new AiChatRequest("Thank you so much for your help!", Collections.emptyList());
+        AiChatResponse response = aiAssistantService.processChat(5L, "USER", "john@subtrack.com", request);
+
+        assertNotNull(response);
+        assertTrue(response.getReply().contains("welcome") || response.getReply().contains("pleasure"));
+    }
+
+    @Test
+    @DisplayName("Natural Conversation: User says goodbye")
+    void testNaturalFarewell() {
+        when(contextService.gatherLiveContext(eq(5L), eq("USER"), any())).thenReturn(sampleUserContext);
+        when(ollamaService.generateResponse(any(), any(), any())).thenReturn(null);
+
+        AiChatRequest request = new AiChatRequest("Goodbye, have a great day!", Collections.emptyList());
+        AiChatResponse response = aiAssistantService.processChat(5L, "USER", "john@subtrack.com", request);
+
+        assertNotNull(response);
+        assertTrue(response.getReply().contains("Goodbye") || response.getReply().contains("Take care"));
+    }
+
+    @Test
+    @DisplayName("Natural Conversation: Hybrid query with greeting and subscriptions")
+    void testHybridGreetingWithSubscriptions() {
+        when(contextService.gatherLiveContext(eq(5L), eq("USER"), any())).thenReturn(sampleUserContext);
+        when(ollamaService.generateResponse(any(), any(), any())).thenReturn(null);
+
+        AiChatRequest request = new AiChatRequest("Good morning! What are my active subscriptions?", Collections.emptyList());
+        AiChatResponse response = aiAssistantService.processChat(5L, "USER", "john@subtrack.com", request);
+
+        assertNotNull(response);
+        assertTrue(response.getReply().contains("Good morning"));
+        assertTrue(response.getReply().contains("Pro Quarterly"));
+    }
 }

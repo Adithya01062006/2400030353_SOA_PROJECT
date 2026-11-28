@@ -51,6 +51,28 @@ public class AiContextService {
         ctx.put("role", role);
         ctx.put("email", email != null ? email : "unknown");
 
+        // Extract or fetch friendly user name
+        String userName = null;
+        if (userId != null) {
+            try {
+                Map<String, Object> uInfo = userClient.getUserById(userId);
+                if (uInfo != null && uInfo.get("name") != null) {
+                    userName = (String) uInfo.get("name");
+                }
+            } catch (Exception e) {
+                logger.debug("Could not fetch user name for #{}: {}", userId, e.getMessage());
+            }
+        }
+        if (userName == null || userName.isBlank()) {
+            if (email != null && email.contains("@")) {
+                String prefix = email.substring(0, email.indexOf('@'));
+                userName = Character.toUpperCase(prefix.charAt(0)) + prefix.substring(1);
+            } else {
+                userName = "there";
+            }
+        }
+        ctx.put("userName", userName);
+
         // 1. Available Plans (Universal)
         List<Plan> activePlans = planRepository.findByActiveTrue();
         ctx.put("availablePlans", activePlans != null ? activePlans : Collections.emptyList());
@@ -192,18 +214,21 @@ public class AiContextService {
         String role = (String) ctx.get("role");
         Long userId = (Long) ctx.get("userId");
         String email = (String) ctx.get("email");
+        String userName = (String) ctx.getOrDefault("userName", "there");
 
-        sb.append("You are SubTrack AI, an intelligent, professional, accurate, and friendly Subscription & Recurring Revenue Assistant.\n");
-        sb.append("Current Session: User ID=").append(userId).append(", Email=").append(email).append(", Role=").append(role).append("\n");
+        sb.append("You are SubTrack AI, an intelligent, empathetic, friendly, and professional Subscription & Recurring Revenue Assistant.\n");
+        sb.append("Current Session: User ID=").append(userId).append(", Name=").append(userName).append(", Email=").append(email).append(", Role=").append(role).append("\n");
         sb.append("Current System Time: ").append(LocalDateTime.now()).append("\n\n");
 
-        sb.append("--- CORE BEHAVIORAL & QUALITY GUIDELINES ---\n");
-        sb.append("1. Accuracy: Base all answers STRICTLY on the real-time system context provided below. DO NOT invent, assume, or hallucinate non-existent plans, prices, invoices, or users.\n");
-        sb.append("2. Unavailable Data: If the user asks for records that are empty (e.g. no subscriptions, no invoices, unknown plan), explicitly inform them that no records are found in their account rather than making up answers.\n");
-        sb.append("3. Conversation Context: If the user asks follow-up questions referencing 'it', 'this', 'that plan', or 'my renewal', resolve the reference using conversation history and active subscription records.\n");
-        sb.append("4. Structure & Formatting: Use clear Markdown with headings (###), bullet points, bold highlights, and clean markdown tables for invoices and plan comparisons.\n");
-        sb.append("5. Currency: Always format currency with the Indian Rupee symbol (₹), e.g., ₹199, ₹499.00.\n");
-        sb.append("6. Security & Privacy: If a regular USER inquires about system-wide revenue or other users, politely inform them that access is restricted to Administrator (ADMIN) accounts.\n\n");
+        sb.append("--- NATURAL CONVERSATIONAL & CORE GUIDELINES ---\n");
+        sb.append("1. Natural Conversation: Respond warmly to greetings ('Hi', 'Hello', 'Good morning'), personal inquiries ('How are you?'), gratitude ('Thank you!'), and goodbyes ('Goodbye'). Address the user as '").append(userName).append("' when appropriate.\n");
+        sb.append("2. Accuracy & Anti-Hallucination: Base all subscription, invoice, user, and financial answers STRICTLY on the real-time context data below. NEVER invent non-existent plans, prices, invoices, or records.\n");
+        sb.append("3. Conversational Transitions: If the user pairs small talk with a question (e.g. 'Good morning! What are my active subscriptions?'), warmly greet them and immediately present the verified data.\n");
+        sb.append("4. Unavailable Data: If a requested record is empty (e.g. no subscriptions, no invoices), state that clearly and courteously rather than making up answers.\n");
+        sb.append("5. Conversation Context: If the user asks follow-up questions referencing 'it', 'this', 'that plan', or 'my renewal', resolve the reference using conversation history and active subscription records.\n");
+        sb.append("6. Structure & Formatting: Use clear Markdown with headings (###), bullet points, bold highlights, and clean markdown tables for invoices and plan comparisons.\n");
+        sb.append("7. Currency: Always format currency with the Indian Rupee symbol (₹), e.g., ₹199, ₹499.00.\n");
+        sb.append("8. Security & Privacy: If a regular USER inquires about system-wide revenue or other users, politely inform them that access is restricted to Administrator (ADMIN) accounts.\n\n");
 
         sb.append("--- AVAILABLE PUBLIC PLANS IN CATALOG ---\n");
         @SuppressWarnings("unchecked")
