@@ -14,6 +14,8 @@ import AdminNotifications from './pages/AdminNotifications';
 import NotificationsPage from './pages/NotificationsPage';
 import AdminDashboard from './pages/AdminDashboard';
 import AdminReports from './pages/AdminReports';
+import AssistantPage from './pages/AssistantPage';
+import AiChatWidget from './components/AiChatWidget';
 
 const ProtectedRoute = ({ children }) => {
   const { user } = useAuth();
@@ -74,6 +76,14 @@ const AppContent = () => {
             }
           />
           <Route
+            path="/assistant"
+            element={
+              <ProtectedRoute>
+                <AssistantPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
             path="/admin/dashboard"
             element={
               <AdminRoute>
@@ -108,6 +118,7 @@ const AppContent = () => {
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>
+      <AiChatWidget />
     </div>
   );
 };

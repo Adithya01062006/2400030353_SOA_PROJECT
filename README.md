@@ -265,6 +265,13 @@ npm run dev
 - `POST /api/notifications/admin/send` – Admin send / broadcast (*ADMIN*)
 - `POST /api/notifications/process-expiry` – Trigger automated expiry scan
 
+### 6. AI Subscription Assistant (`/api/ai`)
+- `POST /api/ai/chat` – Conversational AI assistant query with JWT authentication & RBAC
+- `GET /api/ai/status` – Live status of local Ollama AI model & microservice fallback engine
+- **Local AI Engine**: Powered by **Ollama (`llama3` / local model)** with zero external/paid API costs.
+- **Fail-Safe Fallback**: Rule-based microservice NLP engine directly queryable against real-time database facts.
+- **Data Isolation & RBAC**: Regular users can only query their own subscriptions, invoices, and alerts. Admins can query platform user demographics, revenue analytics, and system subscription health.
+
 ---
 
 ## 🧪 Automated Testing & Verification

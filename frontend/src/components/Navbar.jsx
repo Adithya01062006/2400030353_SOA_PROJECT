@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { LogOut, LayoutDashboard, Package, History, Shield, LogIn, UserPlus, Bell, BarChart3 } from 'lucide-react';
+import { LogOut, LayoutDashboard, Package, History, Shield, LogIn, UserPlus, Bell, BarChart3, Bot, Sparkles } from 'lucide-react';
 import ThemeToggle from './ThemeToggle';
 import NotificationBell from './NotificationBell';
 
@@ -139,6 +139,27 @@ export default function Navbar() {
               }}
             >
               <History size={15} /> My History
+            </Link>
+
+            <Link
+              to="/assistant"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '8px 16px',
+                borderRadius: '10px',
+                fontSize: '0.85rem',
+                fontWeight: 700,
+                color: location.pathname === '/assistant' ? '#38bdf8' : '#cbd5e1',
+                background: location.pathname === '/assistant' ? 'rgba(56, 189, 248, 0.2)' : 'rgba(99, 102, 241, 0.12)',
+                border: location.pathname === '/assistant' ? '1px solid rgba(56, 189, 248, 0.5)' : '1px solid rgba(99, 102, 241, 0.3)',
+                boxShadow: location.pathname === '/assistant' ? '0 0 15px rgba(56, 189, 248, 0.35)' : 'none',
+                transition: 'all 0.2s ease'
+              }}
+            >
+              <Bot size={15} style={{ color: '#38bdf8' }} /> AI Assistant
+              <Sparkles size={12} style={{ color: '#fef08a' }} />
             </Link>
 
             {user.role === 'ADMIN' && (

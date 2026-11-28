@@ -30,6 +30,7 @@ public class AuthenticationFilter implements GlobalFilter, Ordered {
             "/api/users/login",
             "/api/users/register",
             "/api/users/validate",
+            "/api/ai/status",
             "/actuator"
     );
 
